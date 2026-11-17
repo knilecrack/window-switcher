@@ -8,6 +8,7 @@ use crate::{
 };
 
 use anyhow::{Result, anyhow};
+use indexmap::IndexSet;
 use parking_lot::Mutex;
 use std::sync::LazyLock;
 use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicU32, Ordering};
@@ -17,8 +18,8 @@ use windows::Win32::{
     UI::{
         Input::KeyboardAndMouse::{SCANCODE_LSHIFT, SCANCODE_RSHIFT},
         WindowsAndMessaging::{
-            CallNextHookEx, HHOOK, KBDLLHOOKSTRUCT, LLKHF_UP, SendMessageW, SetWindowsHookExW,
-            UnhookWindowsHookEx, WH_KEYBOARD_LL,
+            CallNextHookEx, HHOOK, KBDLLHOOKSTRUCT, LLKHF_UP, SMTO_ABORTIFHUNG,
+            SendMessageTimeoutW, SetWindowsHookExW, UnhookWindowsHookEx, WH_KEYBOARD_LL,
         },
     },
 };
@@ -28,6 +29,8 @@ static KEYBOARD_STATE: LazyLock<Mutex<Vec<HotKeyState>>> = LazyLock::new(|| Mute
 static WINDOW: AtomicIsize = AtomicIsize::new(0);
 /// Tracks whether shift key is currently pressed for reverse switching.
 static IS_SHIFT_PRESSED: AtomicBool = AtomicBool::new(false);
+/// Tracks whether the app switcher is currently shown (enables arrow key navigation).
+static IS_SWITCHING_APPS: AtomicBool = AtomicBool::new(false);
 /// Tracks the previous keycode to handle modifier release events.
 static PREVIOUS_KEYCODE: AtomicU32 = AtomicU32::new(0);
 
@@ -110,6 +113,22 @@ fn get_window() -> HWND {
     HWND(WINDOW.load(Ordering::SeqCst) as _)
 }
 
+fn send_message_timeout(msg: u32, lparam: LPARAM) {
+    let mut result: usize = 0;
+    // SAFETY: window is a valid HWND set during init; SMTO_ABORTIFHUNG avoids blocking the hook
+    let _ = unsafe {
+        SendMessageTimeoutW(
+            get_window(),
+            msg,
+            WPARAM(0),
+            lparam,
+            SMTO_ABORTIFHUNG,
+            500,
+            Some(&mut result as *mut _ as *mut _),
+        )
+    };
+}
+
 unsafe extern "system" fn keyboard_proc(code: i32, w_param: WPARAM, l_param: LPARAM) -> LRESULT {
     // SAFETY: l_param points to a valid KBDLLHOOKSTRUCT provided by Windows
     let kbd_data: &KBDLLHOOKSTRUCT = unsafe { &*(l_param.0 as *const _) };
@@ -120,8 +139,11 @@ unsafe extern "system" fn keyboard_proc(code: i32, w_param: WPARAM, l_param: LPA
     if [SCANCODE_LSHIFT, SCANCODE_RSHIFT].contains(&scan_code) {
         IS_SHIFT_PRESSED.store(is_key_pressed(), Ordering::SeqCst);
     }
-    let window = get_window();
-    for state in KEYBOARD_STATE.lock().iter_mut() {
+    let mut keyboard_state = KEYBOARD_STATE.lock();
+    let mut send_done_hotkeys: IndexSet<u32> = IndexSet::new();
+    let mut send_action_message: Option<(u32, isize, bool)> = None;
+
+    for state in keyboard_state.iter_mut() {
         if state.hotkey.modifier.contains(&scan_code) {
             is_modifier = true;
             if is_key_pressed() {
@@ -129,20 +151,13 @@ unsafe extern "system" fn keyboard_proc(code: i32, w_param: WPARAM, l_param: LPA
             } else {
                 state.is_modifier_pressed = false;
                 if PREVIOUS_KEYCODE.load(Ordering::SeqCst) == state.hotkey.code {
-                    let id = state.hotkey.id;
-                    if id == SWITCH_APPS_HOTKEY_ID {
-                        // SAFETY: window is a valid HWND set during init
-                        unsafe { SendMessageW(window, WM_USER_SWITCH_APPS_DONE, None, None) };
-                    } else if id == SWITCH_WINDOWS_HOTKEY_ID {
-                        // SAFETY: window is a valid HWND set during init
-                        unsafe { SendMessageW(window, WM_USER_SWITCH_WINDOWS_DONE, None, None) };
-                    }
+                    send_done_hotkeys.insert(state.hotkey.id);
                 }
             }
         }
     }
     if !is_modifier {
-        for state in KEYBOARD_STATE.lock().iter_mut() {
+        for state in keyboard_state.iter_mut() {
             if is_key_pressed() && state.is_modifier_pressed {
                 let id = state.hotkey.id;
                 if scan_code == state.hotkey.code {
@@ -151,35 +166,61 @@ unsafe extern "system" fn keyboard_proc(code: i32, w_param: WPARAM, l_param: LPA
                     } else {
                         0
                     };
-                    if id == SWITCH_APPS_HOTKEY_ID {
-                        // SAFETY: window is a valid HWND set during init
-                        unsafe {
-                            SendMessageW(window, WM_USER_SWITCH_APPS, None, Some(LPARAM(reverse)))
-                        };
-                        PREVIOUS_KEYCODE.store(scan_code, Ordering::SeqCst);
-                        return LRESULT(1);
-                    } else if id == SWITCH_WINDOWS_HOTKEY_ID
-                        && !IS_FOREGROUND_IN_BLACKLIST.load(Ordering::SeqCst)
+                    if id == SWITCH_APPS_HOTKEY_ID
+                        || (id == SWITCH_WINDOWS_HOTKEY_ID
+                            && !IS_FOREGROUND_IN_BLACKLIST.load(Ordering::SeqCst))
                     {
-                        // SAFETY: window is a valid HWND set during init
-                        unsafe {
-                            SendMessageW(
-                                window,
-                                WM_USER_SWITCH_WINDOWS,
-                                None,
-                                Some(LPARAM(reverse)),
-                            )
-                        };
+                        send_action_message = Some((id, reverse, false));
                         PREVIOUS_KEYCODE.store(scan_code, Ordering::SeqCst);
-                        return LRESULT(1);
+                        break;
+                    };
+                } else if id == SWITCH_APPS_HOTKEY_ID {
+                    if scan_code == 0x01 {
+                        // escape key
+                        send_action_message = Some((id, 0, true));
+                        PREVIOUS_KEYCODE.store(scan_code, Ordering::SeqCst);
+                        break;
+                    } else if [0x48, 0x4b, 0x4d, 0x50].contains(&scan_code)
+                        && IS_SWITCHING_APPS.load(Ordering::SeqCst)
+                    {
+                        // arrow keys
+                        let reverse = if scan_code == 0x48 || scan_code == 0x4b {
+                            1
+                        } else {
+                            0
+                        };
+                        send_action_message = Some((id, reverse, false));
+                        break;
                     }
-                } else if scan_code == 0x01 && id == SWITCH_APPS_HOTKEY_ID {
-                    // SAFETY: window is a valid HWND set during init
-                    unsafe { SendMessageW(window, WM_USER_SWITCH_APPS_CANCEL, None, None) };
-                    PREVIOUS_KEYCODE.store(scan_code, Ordering::SeqCst);
-                    return LRESULT(1);
                 }
             }
+        }
+    }
+    drop(keyboard_state);
+
+    for id in send_done_hotkeys {
+        if id == SWITCH_APPS_HOTKEY_ID {
+            send_message_timeout(WM_USER_SWITCH_APPS_DONE, LPARAM(0));
+            IS_SWITCHING_APPS.store(false, Ordering::SeqCst);
+        } else if id == SWITCH_WINDOWS_HOTKEY_ID {
+            send_message_timeout(WM_USER_SWITCH_WINDOWS_DONE, LPARAM(0));
+        }
+    }
+
+    if let Some((id, reverse, is_cancel)) = send_action_message {
+        if id == SWITCH_APPS_HOTKEY_ID {
+            if is_cancel {
+                send_message_timeout(WM_USER_SWITCH_APPS_CANCEL, LPARAM(0));
+                IS_SWITCHING_APPS.store(false, Ordering::SeqCst);
+            } else {
+                send_message_timeout(WM_USER_SWITCH_APPS, LPARAM(reverse));
+                IS_SWITCHING_APPS.store(true, Ordering::SeqCst);
+            }
+            return LRESULT(1);
+        } else if id == SWITCH_WINDOWS_HOTKEY_ID {
+            send_message_timeout(WM_USER_SWITCH_WINDOWS, LPARAM(reverse));
+            IS_SWITCHING_APPS.store(false, Ordering::SeqCst);
+            return LRESULT(1);
         }
     }
     // SAFETY: CallNextHookEx is called with valid parameters from the hook chain

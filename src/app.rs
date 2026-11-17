@@ -1,7 +1,7 @@
 use crate::config::{Config, edit_config_file};
 use crate::foreground::ForegroundWatcher;
 use crate::keyboard::KeyboardListener;
-use crate::painter::{GdiAAPainter, find_clicked_app_index};
+use crate::painter::GdiAAPainter;
 use crate::startup::Startup;
 use crate::trayicon::TrayIcon;
 use crate::utils::{
@@ -17,11 +17,12 @@ use windows::Win32::{
     Foundation::{GetLastError, HINSTANCE, HWND, LPARAM, LRESULT, WPARAM},
     System::LibraryLoader::GetModuleHandleW,
     UI::WindowsAndMessaging::{
-        CS_HREDRAW, CS_VREDRAW, CW_USEDEFAULT, CreateWindowExW, DefWindowProcW, DispatchMessageW,
-        GWL_STYLE, GetMessageW, GetWindowLongPtrW, HICON, HTCLIENT, IDC_ARROW, LoadCursorW, MSG,
-        PostMessageW, PostQuitMessage, RegisterClassW, RegisterWindowMessageW, SetWindowLongPtrW,
-        TranslateMessage, WINDOW_STYLE, WM_COMMAND, WM_ERASEBKGND, WM_LBUTTONUP, WM_NCHITTEST,
-        WM_RBUTTONUP, WNDCLASSW, WS_CAPTION, WS_EX_LAYERED, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
+        CS_HREDRAW, CS_VREDRAW, CW_USEDEFAULT, CreateWindowExW, DefWindowProcW, DestroyIcon,
+        DispatchMessageW, GWL_STYLE, GetMessageW, GetWindowLongPtrW, HICON, HTCLIENT, IDC_ARROW,
+        LoadCursorW, MSG, PostMessageW, PostQuitMessage, RegisterClassW, RegisterWindowMessageW,
+        SetWindowLongPtrW, TranslateMessage, WINDOW_STYLE, WM_COMMAND, WM_ERASEBKGND,
+        WM_LBUTTONUP, WM_NCHITTEST, WM_RBUTTONUP, WNDCLASSW, WS_CAPTION, WS_EX_LAYERED,
+        WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
     },
 };
 use windows::core::{PCWSTR, w};
@@ -302,6 +303,7 @@ impl App {
                     .and_then(|state| state.apps.get(state.index).map(|(_, id)| *id))
                     .unwrap_or_else(get_foreground_window);
                 app.switch_windows(hwnd, reverse)?;
+                app.cancel_switch_app();
             }
             WM_USER_SWITCH_WINDOWS_DONE => {
                 debug!("message WM_USER_SWITCH_WINDOWS_DONE");
@@ -519,7 +521,7 @@ impl App {
 
     fn click(&mut self) {
         if let Some(state) = self.switch_apps_state.as_mut() {
-            if let Some(i) = find_clicked_app_index(state) {
+            if let Some(i) = self.painter.find_clicked_app_index(state) {
                 state.index = i;
                 self.do_switch_app();
             }
@@ -570,6 +572,16 @@ impl App {
             Err(err) => {
                 error!("Failed to reload configuration: {err}");
                 alert!("Failed to reload configuration: {err}");
+            }
+        }
+    }
+}
+
+impl Drop for App {
+    fn drop(&mut self) {
+        for (_, icon) in self.cached_icons.drain() {
+            unsafe {
+                let _ = DestroyIcon(icon);
             }
         }
     }
