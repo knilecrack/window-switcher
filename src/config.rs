@@ -35,22 +35,18 @@ impl Default for Config {
             trayicon: true,
             log_level: LevelFilter::Info,
             log_file: None,
-            switch_windows_hotkey: vec![Hotkey::create(
-                SWITCH_WINDOWS_HOTKEY_ID,
-                "switch windows",
-                "alt + `",
-            )
-            .expect("default switch_windows_hotkey should be valid")],
+            switch_windows_hotkey: vec![
+                Hotkey::create(SWITCH_WINDOWS_HOTKEY_ID, "switch windows", "alt + `")
+                    .expect("default switch_windows_hotkey should be valid"),
+            ],
             switch_windows_blacklist: Default::default(),
             switch_windows_ignore_minimal: false,
             switch_windows_only_current_desktop: None,
             switch_apps_enable: false,
-            switch_apps_hotkey: vec![Hotkey::create(
-                SWITCH_APPS_HOTKEY_ID,
-                "switch apps",
-                "alt + tab",
-            )
-            .expect("default switch_apps_hotkey should be valid")],
+            switch_apps_hotkey: vec![
+                Hotkey::create(SWITCH_APPS_HOTKEY_ID, "switch apps", "alt + tab")
+                    .expect("default switch_apps_hotkey should be valid"),
+            ],
             switch_apps_ignore_minimal: false,
             switch_apps_override_icons: Default::default(),
             switch_apps_only_current_desktop: None,
@@ -61,34 +57,34 @@ impl Default for Config {
 impl Config {
     pub fn load(ini_conf: &Ini) -> Result<Self> {
         let mut conf = Config::default();
-        if let Some(section) = ini_conf.section(None::<String>) {
-            if let Some(v) = section.get("trayicon").and_then(Config::to_bool) {
-                conf.trayicon = v;
-            }
+        if let Some(section) = ini_conf.section(None::<String>)
+            && let Some(v) = section.get("trayicon").and_then(Config::to_bool)
+        {
+            conf.trayicon = v;
         }
 
         if let Some(section) = ini_conf.section(Some("log")) {
             if let Some(level) = section.get("level").and_then(|v| v.parse().ok()) {
                 conf.log_level = level;
             }
-            if let Some(path) = section.get("path").map(normalize_path_value) {
-                if !path.trim().is_empty() {
-                    let mut path = PathBuf::from(path);
-                    if !path.is_absolute() {
-                        let parent = get_exe_folder()?;
-                        path = parent.join(path);
-                    }
-                    conf.log_file = Some(path);
+            if let Some(path) = section.get("path").map(normalize_path_value)
+                && !path.trim().is_empty()
+            {
+                let mut path = PathBuf::from(path);
+                if !path.is_absolute() {
+                    let parent = get_exe_folder()?;
+                    path = parent.join(path);
                 }
+                conf.log_file = Some(path);
             }
         }
 
         if let Some(section) = ini_conf.section(Some("switch-windows")) {
-            if let Some(v) = section.get("hotkey") {
-                if !v.trim().is_empty() {
-                    conf.switch_windows_hotkey =
-                        parse_hotkeys(SWITCH_WINDOWS_HOTKEY_ID, "switch windows", v)?;
-                }
+            if let Some(v) = section.get("hotkey")
+                && !v.trim().is_empty()
+            {
+                conf.switch_windows_hotkey =
+                    parse_hotkeys(SWITCH_WINDOWS_HOTKEY_ID, "switch windows", v)?;
             }
 
             if let Some(v) = section
@@ -112,11 +108,10 @@ impl Config {
             if let Some(v) = section.get("enable").and_then(Config::to_bool) {
                 conf.switch_apps_enable = v;
             }
-            if let Some(v) = section.get("hotkey") {
-                if !v.trim().is_empty() {
-                    conf.switch_apps_hotkey =
-                        parse_hotkeys(SWITCH_APPS_HOTKEY_ID, "switch apps", v)?;
-                }
+            if let Some(v) = section.get("hotkey")
+                && !v.trim().is_empty()
+            {
+                conf.switch_apps_hotkey = parse_hotkeys(SWITCH_APPS_HOTKEY_ID, "switch apps", v)?;
             }
             if let Some(v) = section.get("ignore_minimal").and_then(Config::to_bool) {
                 conf.switch_apps_ignore_minimal = v;

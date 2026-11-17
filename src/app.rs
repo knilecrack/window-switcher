@@ -20,9 +20,9 @@ use windows::Win32::{
         CS_HREDRAW, CS_VREDRAW, CW_USEDEFAULT, CreateWindowExW, DefWindowProcW, DestroyIcon,
         DispatchMessageW, GWL_STYLE, GetMessageW, GetWindowLongPtrW, HICON, HTCLIENT, IDC_ARROW,
         LoadCursorW, MSG, PostMessageW, PostQuitMessage, RegisterClassW, RegisterWindowMessageW,
-        SetWindowLongPtrW, TranslateMessage, WINDOW_STYLE, WM_COMMAND, WM_ERASEBKGND,
-        WM_LBUTTONUP, WM_NCHITTEST, WM_RBUTTONUP, WNDCLASSW, WS_CAPTION, WS_EX_LAYERED,
-        WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
+        SetWindowLongPtrW, TranslateMessage, WINDOW_STYLE, WM_COMMAND, WM_ERASEBKGND, WM_LBUTTONUP,
+        WM_NCHITTEST, WM_RBUTTONUP, WNDCLASSW, WS_CAPTION, WS_EX_LAYERED, WS_EX_TOOLWINDOW,
+        WS_EX_TOPMOST,
     },
 };
 use windows::core::{PCWSTR, w};
@@ -395,43 +395,40 @@ impl App {
                 let mut index = 1;
                 let mut state_id = current_id;
                 let mut state_windows = vec![];
-                if windows_len > 2 {
-                    if let Some((cache_module_path, cache_id, cache_index, cache_windows)) =
+                if windows_len > 2
+                    && let Some((cache_module_path, cache_id, cache_index, cache_windows)) =
                         self.switch_windows_state.cache.as_ref()
-                    {
-                        if cache_module_path == &module_path {
-                            if self.switch_windows_state.modifier_released {
-                                if *cache_id != current_id {
-                                    if let Some((i, _)) =
-                                        windows.iter().enumerate().find(|(_, (v, _))| v == cache_id)
-                                    {
-                                        index = i;
-                                    }
-                                }
-                            } else {
-                                state_id = *cache_id;
-                                let mut windows_set: IndexSet<isize> =
-                                    windows.iter().map(|(v, _)| v.0 as _).collect();
-                                for id in cache_windows {
-                                    if windows_set.contains(id) {
-                                        state_windows.push(*id);
-                                        windows_set.swap_remove(id);
-                                    }
-                                }
-                                state_windows.extend(windows_set);
-                                index = if reverse {
-                                    if *cache_index == 0 {
-                                        windows_len - 1
-                                    } else {
-                                        cache_index - 1
-                                    }
-                                } else if *cache_index >= windows_len - 1 {
-                                    0
-                                } else {
-                                    cache_index + 1
-                                };
+                    && cache_module_path == &module_path
+                {
+                    if self.switch_windows_state.modifier_released {
+                        if *cache_id != current_id
+                            && let Some((i, _)) =
+                                windows.iter().enumerate().find(|(_, (v, _))| v == cache_id)
+                        {
+                            index = i;
+                        }
+                    } else {
+                        state_id = *cache_id;
+                        let mut windows_set: IndexSet<isize> =
+                            windows.iter().map(|(v, _)| v.0 as _).collect();
+                        for id in cache_windows {
+                            if windows_set.contains(id) {
+                                state_windows.push(*id);
+                                windows_set.swap_remove(id);
                             }
                         }
+                        state_windows.extend(windows_set);
+                        index = if reverse {
+                            if *cache_index == 0 {
+                                windows_len - 1
+                            } else {
+                                cache_index - 1
+                            }
+                        } else if *cache_index >= windows_len - 1 {
+                            0
+                        } else {
+                            cache_index + 1
+                        };
                     }
                 }
                 if state_windows.is_empty() {
@@ -520,11 +517,11 @@ impl App {
     }
 
     fn click(&mut self) {
-        if let Some(state) = self.switch_apps_state.as_mut() {
-            if let Some(i) = self.painter.find_clicked_app_index(state) {
-                state.index = i;
-                self.do_switch_app();
-            }
+        if let Some(state) = self.switch_apps_state.as_mut()
+            && let Some(i) = self.painter.find_clicked_app_index(state)
+        {
+            state.index = i;
+            self.do_switch_app();
         }
     }
 

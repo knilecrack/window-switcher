@@ -1,6 +1,6 @@
 use super::HandleWrapper;
 
-use anyhow::{anyhow, bail, Result};
+use anyhow::{Result, anyhow, bail};
 use std::{
     env,
     ffi::OsString,
@@ -8,18 +8,18 @@ use std::{
     os::windows::{ffi::OsStringExt, process::CommandExt},
     process::Command,
 };
-use windows::core::{Result as WindowsResult, PWSTR};
 use windows::Win32::{
     Foundation::ERROR_INSUFFICIENT_BUFFER,
     Security::{
-        Authorization::ConvertSidToStringSidW, GetTokenInformation, LookupAccountSidW, TokenUser,
-        SID_NAME_USE, TOKEN_QUERY, TOKEN_USER,
+        Authorization::ConvertSidToStringSidW, GetTokenInformation, LookupAccountSidW,
+        SID_NAME_USE, TOKEN_QUERY, TOKEN_USER, TokenUser,
     },
     System::{
         SystemInformation::GetLocalTime,
-        Threading::{GetCurrentProcess, OpenProcessToken, CREATE_NO_WINDOW},
+        Threading::{CREATE_NO_WINDOW, GetCurrentProcess, OpenProcessToken},
     },
 };
+use windows::core::{PWSTR, Result as WindowsResult};
 
 pub fn create_scheduled_task(name: &str, exe_path: &str) -> Result<()> {
     let task_xml_path = create_task_file(name, exe_path)
@@ -146,10 +146,9 @@ fn get_author_and_userid() -> WindowsResult<(String, String)> {
             0,
             &mut token_info_length,
         )
-    } {
-        if err != ERROR_INSUFFICIENT_BUFFER.into() {
-            return Err(err);
-        }
+    } && err != ERROR_INSUFFICIENT_BUFFER.into()
+    {
+        return Err(err);
     }
 
     let mut token_user = Vec::<u8>::with_capacity(token_info_length as usize);

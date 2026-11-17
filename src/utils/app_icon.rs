@@ -10,29 +10,29 @@ use std::{
 
 use indexmap::IndexMap;
 use windows::{
-    core::PCWSTR,
     Win32::{
         Foundation::{HWND, LPARAM, WPARAM},
         Graphics::Gdi::{
-            CreateCompatibleDC, DeleteDC, DeleteObject, GetDC, GetDIBits, GetObjectW, ReleaseDC,
-            SelectObject, BITMAP, BITMAPINFO, BITMAPINFOHEADER, DIB_RGB_COLORS, HBITMAP, HDC,
-            HGDIOBJ, RGBQUAD,
+            BITMAP, BITMAPINFO, BITMAPINFOHEADER, CreateCompatibleDC, DIB_RGB_COLORS, DeleteDC,
+            DeleteObject, GetDC, GetDIBits, GetObjectW, HBITMAP, HDC, HGDIOBJ, RGBQUAD, ReleaseDC,
+            SelectObject,
         },
         Storage::FileSystem::FILE_ATTRIBUTE_NORMAL,
         UI::{
             Controls::IImageList,
-            Shell::{SHGetFileInfoW, SHGetImageList, SHFILEINFOW, SHGFI_SYSICONINDEX},
+            Shell::{SHFILEINFOW, SHGFI_SYSICONINDEX, SHGetFileInfoW, SHGetImageList},
             WindowsAndMessaging::{
-                CopyIcon, CreateIconFromResourceEx, DestroyIcon, GetIconInfo, LoadIconW,
-                LoadImageW, SendMessageTimeoutW, GCLP_HICON, HICON, ICONINFO, ICON_BIG,
-                ICON_SMALL2, IDI_APPLICATION, IMAGE_ICON, LR_DEFAULTCOLOR, LR_DEFAULTSIZE,
-                LR_LOADFROMFILE, SMTO_ABORTIFHUNG, WM_GETICON,
+                CopyIcon, CreateIconFromResourceEx, DestroyIcon, GCLP_HICON, GetIconInfo, HICON,
+                ICON_BIG, ICON_SMALL2, ICONINFO, IDI_APPLICATION, IMAGE_ICON, LR_DEFAULTCOLOR,
+                LR_DEFAULTSIZE, LR_LOADFROMFILE, LoadIconW, LoadImageW, SMTO_ABORTIFHUNG,
+                SendMessageTimeoutW, WM_GETICON,
             },
         },
     },
+    core::PCWSTR,
 };
-use xml::reader::XmlEvent;
 use xml::EventReader;
+use xml::reader::XmlEvent;
 
 pub fn get_app_icon(
     override_icons: &IndexMap<String, String>,
@@ -45,10 +45,10 @@ pub fn get_app_icon(
         .find(|(k, _)| module_path_lc.contains(*k))
     {
         let mut override_path = PathBuf::from(v);
-        if !override_path.is_absolute() {
-            if let Some(module_dir) = Path::new(module_path).parent() {
-                override_path = module_dir.join(override_path);
-            }
+        if !override_path.is_absolute()
+            && let Some(module_dir) = Path::new(module_path).parent()
+        {
+            override_path = module_dir.join(override_path);
         }
         if let Some(icon) = load_image_as_hicon(override_path) {
             return icon;
@@ -63,12 +63,11 @@ pub fn get_app_icon(
         return icon;
     }
 
-    if module_path.starts_with("C:\\Program Files\\WindowsApps") {
-        if let Some(icon) =
+    if module_path.starts_with("C:\\Program Files\\WindowsApps")
+        && let Some(icon) =
             get_appx_logo_path(module_path).and_then(|image_path| load_image_as_hicon(&image_path))
-        {
-            return icon;
-        }
+    {
+        return icon;
     }
 
     let base_path = module_path.split("::").next().unwrap_or(module_path);
@@ -114,18 +113,18 @@ fn read_appx_logo_value(manifest_dir: &Path, executable: Option<&str>) -> Option
                             .iter()
                             .any(|v| v.name.local_name == "Executable" && v.value == exe);
                     }
-                } else if xpath == "Package/Applications/Application/VisualElements" && matched {
-                    if let Some(value) = attributes
+                } else if xpath == "Package/Applications/Application/VisualElements"
+                    && matched
+                    && let Some(value) = attributes
                         .iter()
                         .find(|v| {
                             ["Square44x44Logo", "Square30x30Logo", "SmallLogo"]
                                 .contains(&v.name.local_name.as_str())
                         })
                         .map(|v| v.value.clone())
-                    {
-                        logo_value = Some(value);
-                        break;
-                    }
+                {
+                    logo_value = Some(value);
+                    break;
                 }
                 depth += 1;
             }
@@ -389,7 +388,7 @@ struct BitmapGuard(HBITMAP);
 impl Drop for BitmapGuard {
     fn drop(&mut self) {
         unsafe {
-            let _ = DeleteObject(HGDIOBJ(self.0 .0 as _));
+            let _ = DeleteObject(HGDIOBJ(self.0.0 as _));
         }
     }
 }
@@ -476,7 +475,7 @@ fn get_icon_bounds(hicon: HICON) -> Option<IconBounds> {
 
         for (y, row) in rows.clone().enumerate() {
             let mut row_has_visible = false;
-            for c in row.chunks_exact(4) {
+            for c in row.as_chunks::<4>().0 {
                 let a = c[3];
                 if a != 0 {
                     row_has_visible = true;
@@ -495,7 +494,7 @@ fn get_icon_bounds(hicon: HICON) -> Option<IconBounds> {
             for (y, row) in rows.clone().rev().enumerate() {
                 let actual_y = (height as usize - 1) - y;
                 let mut row_has_visible = false;
-                for c in row.chunks_exact(4) {
+                for c in row.as_chunks::<4>().0 {
                     let a = c[3];
                     if a != 0 {
                         row_has_visible = true;
@@ -554,7 +553,9 @@ fn get_icon_bounds(hicon: HICON) -> Option<IconBounds> {
 
                 for (y, row) in mask_rows.clone().enumerate() {
                     if row
-                        .chunks_exact(4)
+                        .as_chunks::<4>()
+                        .0
+                        .iter()
                         .any(|c| c[0] == 0 && c[1] == 0 && c[2] == 0)
                     {
                         min_y = y as i32;
@@ -566,7 +567,9 @@ fn get_icon_bounds(hicon: HICON) -> Option<IconBounds> {
                     for (y, row) in mask_rows.clone().rev().enumerate() {
                         let actual_y = (height as usize - 1) - y;
                         if row
-                            .chunks_exact(4)
+                            .as_chunks::<4>()
+                            .0
+                            .iter()
                             .any(|c| c[0] == 0 && c[1] == 0 && c[2] == 0)
                         {
                             max_y = actual_y as i32;

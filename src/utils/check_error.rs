@@ -1,5 +1,5 @@
+use windows::Win32::Foundation::{ERROR_SUCCESS, SetLastError};
 use windows::core::Error;
-use windows::Win32::Foundation::{SetLastError, ERROR_SUCCESS};
 
 #[allow(unused)]
 #[inline]

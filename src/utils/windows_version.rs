@@ -10,11 +10,7 @@ pub fn os_version_info() -> Option<OSVERSIONINFOW> {
     };
 
     let status = unsafe { RtlGetVersion(&mut info) };
-    if status.is_ok() {
-        Some(info)
-    } else {
-        None
-    }
+    if status.is_ok() { Some(info) } else { None }
 }
 
 pub fn is_win11() -> bool {

@@ -1,12 +1,12 @@
 use crate::utils::get_window_exe;
-use anyhow::{bail, Result};
+use anyhow::{Result, bail};
 use once_cell::sync::OnceCell;
 use std::collections::HashSet;
 use std::sync::atomic::{AtomicBool, Ordering};
 use windows::Win32::{
     Foundation::HWND,
     UI::{
-        Accessibility::{SetWinEventHook, UnhookWinEvent, HWINEVENTHOOK},
+        Accessibility::{HWINEVENTHOOK, SetWinEventHook, UnhookWinEvent},
         WindowsAndMessaging::{
             EVENT_SYSTEM_FOREGROUND, WINEVENT_OUTOFCONTEXT, WINEVENT_SKIPOWNPROCESS,
         },
@@ -78,10 +78,7 @@ unsafe extern "system" fn win_event_proc(
         None => return,
     };
     // SAFETY: BLACKLIST is initialized once before the hook is set and never mutated after
-    let is_in_blacklist = BLACKLIST
-        .get()
-        .map(|bl| bl.contains(&exe))
-        .unwrap_or(false);
+    let is_in_blacklist = BLACKLIST.get().map(|bl| bl.contains(&exe)).unwrap_or(false);
     IS_FOREGROUND_IN_BLACKLIST.store(is_in_blacklist, Ordering::SeqCst);
     debug!("foreground {exe} {is_in_blacklist}");
 }

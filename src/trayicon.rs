@@ -1,21 +1,21 @@
 use crate::app::{IDM_CONFIGURE, IDM_EXIT, IDM_STARTUP, NAME, WM_USER_TRAYICON};
 
-use anyhow::{anyhow, Result};
-use windows::core::{w, PCWSTR};
+use anyhow::{Result, anyhow};
 use windows::Win32::{
     Foundation::{HWND, POINT},
     UI::{
         Shell::{
-            Shell_NotifyIconW, NIF_ICON, NIF_INFO, NIF_MESSAGE, NIF_TIP, NIIF_INFO, NIM_ADD,
-            NIM_DELETE, NIM_MODIFY, NOTIFYICONDATAW,
+            NIF_ICON, NIF_INFO, NIF_MESSAGE, NIF_TIP, NIIF_INFO, NIM_ADD, NIM_DELETE, NIM_MODIFY,
+            NOTIFYICONDATAW, Shell_NotifyIconW,
         },
         WindowsAndMessaging::{
-            AppendMenuW, CreateIconFromResourceEx, CreatePopupMenu, GetCursorPos,
-            LookupIconIdFromDirectoryEx, SetForegroundWindow, TrackPopupMenu, HMENU,
-            LR_DEFAULTCOLOR, MF_CHECKED, MF_STRING, MF_UNCHECKED, TPM_BOTTOMALIGN, TPM_LEFTALIGN,
+            AppendMenuW, CreateIconFromResourceEx, CreatePopupMenu, GetCursorPos, HMENU,
+            LR_DEFAULTCOLOR, LookupIconIdFromDirectoryEx, MF_CHECKED, MF_STRING, MF_UNCHECKED,
+            SetForegroundWindow, TPM_BOTTOMALIGN, TPM_LEFTALIGN, TrackPopupMenu,
         },
     },
 };
+use windows::core::{PCWSTR, w};
 
 const ICON_BYTES: &[u8] = include_bytes!("../assets/icon.ico");
 const TEXT_CONFIGURE: PCWSTR = w!("Configure");
@@ -113,7 +113,9 @@ impl TrayIcon {
         info_title.resize(63, 0);
         info_title.push(0);
         // This conversion is infallible because we've resized to exactly 64 elements
-        let info_title: [u16; 64] = info_title.try_into().expect("info_title buffer size mismatch");
+        let info_title: [u16; 64] = info_title
+            .try_into()
+            .expect("info_title buffer size mismatch");
 
         let mut info: Vec<u16> = message.encode_utf16().collect();
         info.resize(255, 0);

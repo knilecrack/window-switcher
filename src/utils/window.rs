@@ -1,14 +1,13 @@
 use crate::utils::is_process_elevated;
 
-use anyhow::{anyhow, Result};
+use anyhow::{Result, anyhow};
 use indexmap::IndexMap;
 use std::{ffi::c_void, mem::size_of, path::PathBuf};
-use windows::core::{BOOL, PCWSTR, PWSTR};
 use windows::Win32::{
     Foundation::{ERROR_INSUFFICIENT_BUFFER, ERROR_SUCCESS, HWND, LPARAM, MAX_PATH, POINT, RECT},
     Graphics::{
-        Dwm::{DwmGetWindowAttribute, DWMWA_CLOAKED, DWM_CLOAKED_SHELL},
-        Gdi::{GetMonitorInfoW, MonitorFromPoint, MONITORINFO, MONITOR_DEFAULTTONEAREST},
+        Dwm::{DWM_CLOAKED_SHELL, DWMWA_CLOAKED, DwmGetWindowAttribute},
+        Gdi::{GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromPoint},
     },
     Storage::{
         EnhancedStorage::PKEY_AppUserModel_ID,
@@ -17,21 +16,22 @@ use windows::Win32::{
     System::{
         LibraryLoader::GetModuleFileNameW,
         Threading::{
-            OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32,
-            PROCESS_QUERY_LIMITED_INFORMATION,
+            OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
+            QueryFullProcessImageNameW,
         },
     },
     UI::{
-        Input::KeyboardAndMouse::{SendInput, INPUT, INPUT_MOUSE},
+        Input::KeyboardAndMouse::{INPUT, INPUT_MOUSE, SendInput},
         Shell::PropertiesSystem::{IPropertyStore, SHGetPropertyStoreForWindow},
         WindowsAndMessaging::{
-            EnumWindows, GetCursorPos, GetForegroundWindow, GetWindow, GetWindowLongPtrW,
-            GetWindowPlacement, GetWindowTextW, GetWindowThreadProcessId, IsIconic,
-            SetForegroundWindow, ShowWindow, GWL_EXSTYLE, GWL_STYLE, GWL_USERDATA, GW_OWNER,
-            SW_RESTORE, WINDOWPLACEMENT, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_ICONIC, WS_VISIBLE,
+            EnumWindows, GW_OWNER, GWL_EXSTYLE, GWL_STYLE, GWL_USERDATA, GetCursorPos,
+            GetForegroundWindow, GetWindow, GetWindowLongPtrW, GetWindowPlacement, GetWindowTextW,
+            GetWindowThreadProcessId, IsIconic, SW_RESTORE, SetForegroundWindow, ShowWindow,
+            WINDOWPLACEMENT, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_ICONIC, WS_VISIBLE,
         },
     },
 };
+use windows::core::{BOOL, PCWSTR, PWSTR};
 
 pub fn get_window_state(hwnd: HWND) -> (bool, bool, bool, bool) {
     let style = unsafe { GetWindowLongPtrW(hwnd, GWL_STYLE) } as u32;
@@ -177,10 +177,10 @@ fn get_edge_aumid_info(hwnd: HWND) -> (Option<String>, Option<String>) {
     if aumid == "MSEdge" || aumid.is_empty() {
         return (None, None);
     }
-    if let Some(profile) = aumid.strip_prefix("MSEdge.UserData.") {
-        if !profile.is_empty() {
-            return (Some(profile.to_string()), None);
-        }
+    if let Some(profile) = aumid.strip_prefix("MSEdge.UserData.")
+        && !profile.is_empty()
+    {
+        return (Some(profile.to_string()), None);
     }
     (None, None)
 }
@@ -216,10 +216,10 @@ fn get_chrome_aumid_info(hwnd: HWND) -> (Option<String>, Option<String>) {
     if aumid == "Chrome" || aumid.is_empty() {
         return (None, None);
     }
-    if let Some(profile) = aumid.strip_prefix("Chrome.UserData.") {
-        if !profile.is_empty() {
-            return (Some(profile.to_string()), None);
-        }
+    if let Some(profile) = aumid.strip_prefix("Chrome.UserData.")
+        && !profile.is_empty()
+    {
+        return (Some(profile.to_string()), None);
     }
     (None, None)
 }
@@ -242,10 +242,10 @@ fn is_app_id_match(full: &str, truncated: &str) -> bool {
 }
 
 pub(crate) fn pwa_map_profile_dir(aumid_profile: &str) -> String {
-    if let Some(num) = aumid_profile.strip_prefix("Profile") {
-        if num.chars().all(|c| c.is_ascii_digit()) {
-            return format!("Profile {}", num);
-        }
+    if let Some(num) = aumid_profile.strip_prefix("Profile")
+        && num.chars().all(|c| c.is_ascii_digit())
+    {
+        return format!("Profile {}", num);
     }
     aumid_profile.to_string()
 }
@@ -461,17 +461,15 @@ pub fn list_windows(
     for (hwnd, title) in valid_hwnds.into_iter() {
         let mut pid = get_window_pid(hwnd);
         let mut module_path = get_module_path(pid).unwrap_or_default();
-        if !is_valid_module_path(&module_path) {
-            if let Some((i, _)) = owner_hwnds.iter().enumerate().find(|(_, v)| **v == hwnd) {
-                pid = get_window_pid(hwnds[i]);
-                module_path = get_module_path(pid).unwrap_or_default();
-            }
+        if !is_valid_module_path(&module_path)
+            && let Some((i, _)) = owner_hwnds.iter().enumerate().find(|(_, v)| **v == hwnd)
+        {
+            pid = get_window_pid(hwnds[i]);
+            module_path = get_module_path(pid).unwrap_or_default();
         }
         if is_valid_module_path(&module_path) {
-            if !is_admin {
-                if let Some(true) = is_process_elevated(pid) {
-                    continue;
-                }
+            if !is_admin && let Some(true) = is_process_elevated(pid) {
+                continue;
             }
             let key = if is_chrome_browser(&module_path) {
                 match get_chrome_aumid_info(hwnd) {

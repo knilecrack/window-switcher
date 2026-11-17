@@ -1,10 +1,10 @@
 use anyhow::{Context, Result};
 use window_switcher::utils::*;
 
-use windows::core::BOOL;
 use windows::Win32::Foundation::{HWND, LPARAM};
 use windows::Win32::Graphics::Dwm::{DWM_CLOAKED_APP, DWM_CLOAKED_INHERITED, DWM_CLOAKED_SHELL};
-use windows::Win32::UI::WindowsAndMessaging::{EnumWindows, GetWindow, GW_OWNER};
+use windows::Win32::UI::WindowsAndMessaging::{EnumWindows, GW_OWNER, GetWindow};
+use windows::core::BOOL;
 
 fn main() -> Result<()> {
     let mut hwnds: Vec<HWND> = Default::default();
@@ -38,11 +38,7 @@ fn main() -> Result<()> {
 }
 
 fn pretty_bool(value: bool) -> String {
-    if value {
-        "*".into()
-    } else {
-        " ".into()
-    }
+    if value { "*".into() } else { " ".into() }
 }
 
 fn pretty_cloak(value: u32) -> &'static str {

@@ -1,8 +1,8 @@
 use anyhow::Result;
-use windows::core::{w, PCWSTR};
+use windows::core::{PCWSTR, w};
 
 use crate::utils::{
-    create_scheduled_task, delete_scheduled_task, exist_scheduled_task, get_exe_path, RegKey,
+    RegKey, create_scheduled_task, delete_scheduled_task, exist_scheduled_task, get_exe_path,
 };
 
 const TASK_NAME: &str = "WindowSwitcher_StartupTask";
@@ -50,7 +50,9 @@ impl Startup {
             }
             (false, false) => {
                 if exist_scheduled_task(TASK_NAME)? {
-                    alert!("To avoid conflicts, please disable 'Startup' feature within Window-Switcher while running it as an administrator. Once disabled, you can safely enable 'Startup' again under normal user permissions.");
+                    alert!(
+                        "To avoid conflicts, please disable 'Startup' feature within Window-Switcher while running it as an administrator. Once disabled, you can safely enable 'Startup' again under normal user permissions."
+                    );
                     return Ok(());
                 }
                 reg_enable(&self.exe_path)?;

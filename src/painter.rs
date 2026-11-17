@@ -6,10 +6,10 @@ use windows::Win32::{
     Foundation::{COLORREF, HWND, POINT, RECT, SIZE},
     Graphics::{
         Gdi::{
-            CreateCompatibleBitmap, CreateCompatibleDC, CreateRoundRectRgn, CreateSolidBrush,
-            DeleteDC, DeleteObject, FillRect, FillRgn, GetDC, ReleaseDC, SelectObject,
-            SetStretchBltMode, StretchBlt, AC_SRC_ALPHA, AC_SRC_OVER, BLENDFUNCTION, HALFTONE,
-            HBITMAP, HDC, HPALETTE, SRCCOPY,
+            AC_SRC_ALPHA, AC_SRC_OVER, BLENDFUNCTION, CreateCompatibleBitmap, CreateCompatibleDC,
+            CreateRoundRectRgn, CreateSolidBrush, DeleteDC, DeleteObject, FillRect, FillRgn, GetDC,
+            HALFTONE, HBITMAP, HDC, HPALETTE, ReleaseDC, SRCCOPY, SelectObject, SetStretchBltMode,
+            StretchBlt,
         },
         GdiPlus::{
             FillModeAlternate, GdipAddPathArc, GdipClosePathFigure, GdipCreateBitmapFromHBITMAP,
@@ -25,8 +25,8 @@ use windows::Win32::{
         HiDpi::GetDpiForWindow,
         Input::KeyboardAndMouse::SetFocus,
         WindowsAndMessaging::{
-            DrawIconEx, GetCursorPos, ShowWindow, UpdateLayeredWindow, DI_NORMAL, SW_HIDE, SW_SHOW,
-            ULW_ALPHA,
+            DI_NORMAL, DrawIconEx, GetCursorPos, SW_HIDE, SW_SHOW, ShowWindow, ULW_ALPHA,
+            UpdateLayeredWindow,
         },
     },
 };
@@ -426,11 +426,7 @@ fn draw_icons(
 fn get_dpi_scale(hwnd: HWND) -> f64 {
     unsafe {
         let dpi = GetDpiForWindow(hwnd);
-        if dpi == 0 {
-            1.0
-        } else {
-            dpi as f64 / 96.0
-        }
+        if dpi == 0 { 1.0 } else { dpi as f64 / 96.0 }
     }
 }
 
