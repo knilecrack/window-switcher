@@ -1,5 +1,5 @@
-use crate::config::{Config, edit_config_file};
-use crate::foreground::ForegroundWatcher;
+use crate::config::{Config, config_modified_time, edit_config_file, init_logging};
+use crate::foreground::{ForegroundWatcher, set_blacklist};
 use crate::keyboard::KeyboardListener;
 use crate::painter::GdiAAPainter;
 use crate::startup::Startup;
@@ -112,10 +112,11 @@ impl App {
         Self::eventloop()
     }
 
+    /// Reloads the config when another instance asks for it or when the file changes.
     fn start_reload_config_listener(hwnd: HWND) -> Result<()> {
         use crate::utils::to_wstring;
         use windows::Win32::Foundation::{HANDLE, WAIT_OBJECT_0};
-        use windows::Win32::System::Threading::{CreateEventW, INFINITE, WaitForSingleObject};
+        use windows::Win32::System::Threading::{CreateEventW, WaitForSingleObject};
 
         let event_name = to_wstring(RELOAD_CONFIG_EVENT_NAME);
         let event = unsafe { CreateEventW(None, false, false, PCWSTR(event_name.as_ptr())) }
@@ -125,9 +126,15 @@ impl App {
         let event_ptr = event.0 as isize;
         std::thread::spawn(move || {
             let event = HANDLE(event_ptr as _);
+            let mut modified = config_modified_time();
             loop {
-                let result = unsafe { WaitForSingleObject(event, INFINITE) };
-                if result == WAIT_OBJECT_0 {
+                // ponytail: checks the file every 2s, use FindFirstChangeNotificationW if
+                // the wakeups ever matter
+                let result = unsafe { WaitForSingleObject(event, 2000) };
+                let now = config_modified_time();
+                let changed = now.is_some() && now != modified;
+                modified = now;
+                if result == WAIT_OBJECT_0 || changed {
                     let _ = unsafe {
                         PostMessageW(
                             Some(HWND(hwnd_ptr as _)),
@@ -216,10 +223,6 @@ impl App {
             match trayicon.register(self.hwnd) {
                 Ok(()) => {
                     info!("trayicon registered");
-                    let _ = trayicon.show_balloon(
-                        "Window Switcher",
-                        "Ready to switch! Your windows are now under control 🪟",
-                    );
                 }
                 Err(err) => {
                     if !trayicon.exist() {
@@ -543,6 +546,14 @@ impl App {
         }
     }
 
+    fn clear_cached_icons(&mut self) {
+        for (_, icon) in self.cached_icons.drain() {
+            unsafe {
+                let _ = DestroyIcon(icon);
+            }
+        }
+    }
+
     fn reload_config(&mut self) {
         use crate::load_config;
         info!("reloading configuration");
@@ -556,7 +567,21 @@ impl App {
                     alert!("Failed to update hotkeys: {err}");
                     return;
                 }
+                set_blacklist(&new_config.switch_windows_blacklist);
+                if new_config.switch_apps_override_icons != self.config.switch_apps_override_icons {
+                    // The open switcher still refers to the cached icons
+                    self.cancel_switch_app();
+                    self.clear_cached_icons();
+                }
+                let trayicon_changed = new_config.trayicon != self.config.trayicon;
                 self.config = new_config;
+                if trayicon_changed {
+                    self.trayicon = self.config.trayicon.then(TrayIcon::create);
+                    self.set_trayicon();
+                }
+                if let Err(err) = init_logging(&self.config) {
+                    alert!("{err}");
+                }
                 info!("configuration reloaded successfully");
                 if let Some(trayicon) = self.trayicon.as_mut() {
                     if let Err(err) =
@@ -579,11 +604,7 @@ impl App {
 
 impl Drop for App {
     fn drop(&mut self) {
-        for (_, icon) in self.cached_icons.drain() {
-            unsafe {
-                let _ = DestroyIcon(icon);
-            }
-        }
+        self.clear_cached_icons();
     }
 }
 

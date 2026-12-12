@@ -1,4 +1,4 @@
-use std::{collections::HashSet, fs, path::PathBuf, process::Command};
+use std::{collections::HashSet, fs, path::PathBuf, process::Command, time::SystemTime};
 
 use anyhow::{Result, anyhow};
 use indexmap::IndexMap;
@@ -329,7 +329,29 @@ pub fn load_config() -> Result<Config> {
     Config::load(&conf)
 }
 
-pub(crate) fn edit_config_file() -> Result<bool> {
+/// Applies the log settings. Can be called again after the config is reloaded.
+pub fn init_logging(config: &Config) -> Result<()> {
+    let Some(path) = &config.log_file else {
+        log::set_max_level(LevelFilter::Off);
+        return Ok(());
+    };
+    let file = fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(path)
+        .map_err(|err| anyhow!("Failed to prepare log file at {}, {err}", path.display()))?;
+    simple_logging::log_to(file, config.log_level);
+    Ok(())
+}
+
+/// Last modification time of the config file, `None` if it doesn't exist.
+pub(crate) fn config_modified_time() -> Option<SystemTime> {
+    fs::metadata(get_config_path().ok()?).ok()?.modified().ok()
+}
+
+/// Opens the config file in Notepad without waiting for it: this runs on the thread that
+/// serves the keyboard hook, blocking it would delay all keyboard input.
+pub(crate) fn edit_config_file() -> Result<()> {
     let filepath = get_config_path()?;
     debug!("open config file '{}'", filepath.display());
     if !filepath.exists() {
@@ -340,19 +362,11 @@ pub(crate) fn edit_config_file() -> Result<bool> {
             )
         })?;
     }
-    let exit = Command::new("notepad.exe")
+    Command::new("notepad.exe")
         .arg(&filepath)
         .spawn()
-        .map_err(|err| anyhow!("Failed to open config file '{}', {err}", filepath.display()))?
-        .wait()
-        .map_err(|err| {
-            anyhow!(
-                "Failed to close config file '{}', {err}",
-                filepath.display()
-            )
-        })?;
-
-    Ok(exit.success())
+        .map_err(|err| anyhow!("Failed to open config file '{}', {err}", filepath.display()))?;
+    Ok(())
 }
 
 fn get_config_path() -> Result<PathBuf> {

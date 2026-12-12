@@ -1,12 +1,8 @@
 #![windows_subsystem = "windows"]
 
-use anyhow::{Result, anyhow};
-use std::{
-    fs::{File, OpenOptions},
-    path::Path,
-};
+use anyhow::Result;
 
-use window_switcher::{alert, load_config, start, utils::SingleInstance};
+use window_switcher::{alert, init_logging, load_config, start, utils::SingleInstance};
 
 fn main() {
     if let Err(err) = run() {
@@ -23,15 +19,7 @@ fn run() -> Result<()> {
     }
 
     let config = load_config().unwrap_or_default();
-    if let Some(log_file) = &config.log_file {
-        let file = prepare_log_file(log_file).map_err(|err| {
-            anyhow!(
-                "Failed to prepare log file at {}, {err}",
-                log_file.display()
-            )
-        })?;
-        simple_logging::log_to(file, config.log_level);
-    }
+    init_logging(&config)?;
 
     let instance = SingleInstance::create("WindowSwitcherMutex")?;
     if !instance.is_single() {
@@ -41,12 +29,4 @@ fn run() -> Result<()> {
     }
 
     start(&config)
-}
-
-fn prepare_log_file(path: &Path) -> std::io::Result<File> {
-    if path.exists() {
-        OpenOptions::new().append(true).open(path)
-    } else {
-        File::create(path)
-    }
 }

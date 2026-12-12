@@ -1,7 +1,8 @@
-use crate::utils::get_window_exe;
+use crate::utils::{get_foreground_window, get_window_exe};
 use anyhow::{Result, bail};
-use once_cell::sync::OnceCell;
+use parking_lot::Mutex;
 use std::collections::HashSet;
+use std::sync::LazyLock;
 use std::sync::atomic::{AtomicBool, Ordering};
 use windows::Win32::{
     Foundation::HWND,
@@ -15,7 +16,7 @@ use windows::Win32::{
 
 pub static IS_FOREGROUND_IN_BLACKLIST: AtomicBool = AtomicBool::new(false);
 
-static BLACKLIST: OnceCell<HashSet<String>> = OnceCell::new();
+static BLACKLIST: LazyLock<Mutex<HashSet<String>>> = LazyLock::new(Default::default);
 
 #[derive(Debug)]
 pub struct ForegroundWatcher {
@@ -24,13 +25,8 @@ pub struct ForegroundWatcher {
 
 impl ForegroundWatcher {
     pub fn init(blacklist: &HashSet<String>) -> Result<Self> {
-        if blacklist.is_empty() {
-            return Ok(Self {
-                hook: HWINEVENTHOOK::default(),
-            });
-        }
-
-        let _ = BLACKLIST.set(blacklist.iter().map(|v| v.to_lowercase()).collect());
+        // Always install the hook, so that a reload can add a blacklist later.
+        set_blacklist(blacklist);
 
         let hook = unsafe {
             SetWinEventHook(
@@ -53,6 +49,26 @@ impl ForegroundWatcher {
     }
 }
 
+/// Replaces the blacklist and re-evaluates the current foreground window.
+pub fn set_blacklist(blacklist: &HashSet<String>) {
+    *BLACKLIST.lock() = blacklist.iter().map(|v| v.to_lowercase()).collect();
+    update_foreground(get_foreground_window());
+}
+
+fn update_foreground(hwnd: HWND) {
+    if BLACKLIST.lock().is_empty() {
+        IS_FOREGROUND_IN_BLACKLIST.store(false, Ordering::SeqCst);
+        return;
+    }
+    let exe = match get_window_exe(hwnd) {
+        Some(v) => v.to_lowercase(),
+        None => return,
+    };
+    let is_in_blacklist = BLACKLIST.lock().contains(&exe);
+    IS_FOREGROUND_IN_BLACKLIST.store(is_in_blacklist, Ordering::SeqCst);
+    debug!("foreground {exe} {is_in_blacklist}");
+}
+
 impl Drop for ForegroundWatcher {
     fn drop(&mut self) {
         debug!("foreground watcher destroyed");
@@ -73,12 +89,20 @@ unsafe extern "system" fn win_event_proc(
     _dw_event_thread: u32,
     _dwms_event_time: u32,
 ) {
-    let exe = match get_window_exe(hwnd) {
-        Some(v) => v.to_lowercase(),
-        None => return,
-    };
-    // SAFETY: BLACKLIST is initialized once before the hook is set and never mutated after
-    let is_in_blacklist = BLACKLIST.get().map(|bl| bl.contains(&exe)).unwrap_or(false);
-    IS_FOREGROUND_IN_BLACKLIST.store(is_in_blacklist, Ordering::SeqCst);
-    debug!("foreground {exe} {is_in_blacklist}");
+    update_foreground(hwnd);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_set_blacklist_replaces_previous() {
+        set_blacklist(&HashSet::from(["Foo.exe".to_string()]));
+        assert!(BLACKLIST.lock().contains("foo.exe"));
+        IS_FOREGROUND_IN_BLACKLIST.store(true, Ordering::SeqCst);
+        set_blacklist(&HashSet::new());
+        assert!(BLACKLIST.lock().is_empty());
+        assert!(!IS_FOREGROUND_IN_BLACKLIST.load(Ordering::SeqCst));
+    }
 }

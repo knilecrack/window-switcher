@@ -32,7 +32,7 @@ $tag = Invoke-RestMethod -Uri "https://api.github.com/repos/$repo/releases/lates
 
 # Install to a fixed location to avoid issues with PATH length limits
 # and create a symlink in the WinGet links folder for easy access.
-$dest = "c:\tools\window-switcher\"
+$dest = "c:\tools\window-switcher"
 
 # Ensure destination directory exists
 New-Item -ItemType Directory -Path $dest -force | Out-Null
@@ -73,13 +73,14 @@ if (Test-Path $outfile) {
             $retry = $false
         }
         catch {
-            $id = (Get-Process | Where-Object { $_.Path -eq $outfile }).Id
-            if ($id) {
-                Write-Error "$command.exe is currently running. Please close it before continuing."
+            # Match by name: the path of an elevated process is hidden from a normal shell
+            if (Get-Process -Name $command -ErrorAction SilentlyContinue) {
+                Write-Warning "$command.exe is currently running. Please close it before continuing."
                 Pause
             }
             else {
-                Write-Error "Failed to remove old $command.exe. Please kill the process and try again."
+                Write-Error "Failed to remove old $command.exe. $_"
+                exit 1
             }
         }
     }
