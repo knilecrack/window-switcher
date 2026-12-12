@@ -27,12 +27,16 @@ impl SingleInstance {
         let name = to_wstring(name);
         let handle = unsafe { CreateMutexW(None, true, PCWSTR(name.as_ptr())) }
             .map_err(|err| anyhow!("Fail to setup single instance, {err}"))?;
-        let handle =
-            if windows::core::Error::from_thread().code() == ERROR_ALREADY_EXISTS.to_hresult() {
-                None
-            } else {
-                Some(handle)
-            };
+        let already_exists =
+            windows::core::Error::from_thread().code() == ERROR_ALREADY_EXISTS.to_hresult();
+        let handle = if already_exists {
+            unsafe {
+                let _ = CloseHandle(handle);
+            }
+            None
+        } else {
+            Some(handle)
+        };
         Ok(SingleInstance { handle })
     }
 

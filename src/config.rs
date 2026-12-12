@@ -21,6 +21,7 @@ pub struct Config {
     pub switch_windows_hotkey: Vec<Hotkey>,
     pub switch_windows_blacklist: HashSet<String>,
     pub switch_windows_ignore_minimal: bool,
+    pub switch_windows_merge_browser_profiles: bool,
     switch_windows_only_current_desktop: Option<bool>,
     pub switch_apps_enable: bool,
     pub switch_apps_hotkey: Vec<Hotkey>,
@@ -41,6 +42,7 @@ impl Default for Config {
             ],
             switch_windows_blacklist: Default::default(),
             switch_windows_ignore_minimal: false,
+            switch_windows_merge_browser_profiles: false,
             switch_windows_only_current_desktop: None,
             switch_apps_enable: false,
             switch_apps_hotkey: vec![
@@ -87,15 +89,21 @@ impl Config {
                     parse_hotkeys(SWITCH_WINDOWS_HOTKEY_ID, "switch windows", v)?;
             }
 
-            if let Some(v) = section
-                .get("blacklist")
-                .map(normalize_path_value)
-                .map(|v| v.split(',').map(|v| v.trim().to_string()).collect())
-            {
-                conf.switch_windows_blacklist = v;
+            if let Some(v) = section.get("blacklist").map(normalize_path_value) {
+                conf.switch_windows_blacklist = v
+                    .split(',')
+                    .map(|v| v.trim().to_string())
+                    .filter(|v| !v.is_empty())
+                    .collect();
             }
             if let Some(v) = section.get("ignore_minimal").and_then(Config::to_bool) {
                 conf.switch_windows_ignore_minimal = v;
+            }
+            if let Some(v) = section
+                .get("merge_browser_profiles")
+                .and_then(Config::to_bool)
+            {
+                conf.switch_windows_merge_browser_profiles = v;
             }
             if let Some(v) = section
                 .get("only_current_desktop")
@@ -439,5 +447,22 @@ mod tests {
         assert_eq!(hotkeys.len(), 1);
         assert_eq!(hotkeys[0].modifier, [0x38, 0x38]);
         assert_eq!(hotkeys[0].code, 0x29);
+    }
+
+    #[test]
+    fn test_parse_blacklist() {
+        let mut ini = Ini::new();
+        ini.with_section(Some("switch-windows"))
+            .set("blacklist", "foo.exe, , bar.exe");
+        let config = Config::load(&ini).unwrap();
+        assert_eq!(config.switch_windows_blacklist.len(), 2);
+        assert!(config.switch_windows_blacklist.contains("foo.exe"));
+        assert!(config.switch_windows_blacklist.contains("bar.exe"));
+
+        let mut ini = Ini::new();
+        ini.with_section(Some("switch-windows"))
+            .set("blacklist", "");
+        let config = Config::load(&ini).unwrap();
+        assert!(config.switch_windows_blacklist.is_empty());
     }
 }
