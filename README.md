@@ -75,6 +75,10 @@ only_current_desktop = auto
 # PWA windows are unaffected.
 merge_browser_profiles = no
 
+# Cycle through windows in the order they were opened (1 -> 2 -> 3 -> 1) instead of
+# most recently used first. Hold Shift to go backwards.
+creation_order = no
+
 [switch-apps]
 
 # Whether to enable switching apps

@@ -1,5 +1,6 @@
-use crate::utils::{get_foreground_window, get_window_exe};
+use crate::utils::{get_foreground_window, get_window_exe, list_windows};
 use anyhow::{Result, bail};
+use indexmap::IndexSet;
 use parking_lot::Mutex;
 use std::collections::HashSet;
 use std::sync::LazyLock;
@@ -9,7 +10,7 @@ use windows::Win32::{
     UI::{
         Accessibility::{HWINEVENTHOOK, SetWinEventHook, UnhookWinEvent},
         WindowsAndMessaging::{
-            EVENT_SYSTEM_FOREGROUND, WINEVENT_OUTOFCONTEXT, WINEVENT_SKIPOWNPROCESS,
+            EVENT_SYSTEM_FOREGROUND, IsWindow, WINEVENT_OUTOFCONTEXT, WINEVENT_SKIPOWNPROCESS,
         },
     },
 };
@@ -17,6 +18,10 @@ use windows::Win32::{
 pub static IS_FOREGROUND_IN_BLACKLIST: AtomicBool = AtomicBool::new(false);
 
 static BLACKLIST: LazyLock<Mutex<HashSet<String>>> = LazyLock::new(Default::default);
+
+/// Windows in the order they were first seen, oldest first. Windows doesn't expose the
+/// creation time of a window, but a new window normally comes to the foreground.
+static SEEN_WINDOWS: LazyLock<Mutex<IndexSet<isize>>> = LazyLock::new(Default::default);
 
 #[derive(Debug)]
 pub struct ForegroundWatcher {
@@ -27,6 +32,11 @@ impl ForegroundWatcher {
     pub fn init(blacklist: &HashSet<String>) -> Result<Self> {
         // Always install the hook, so that a reload can add a blacklist later.
         set_blacklist(blacklist);
+
+        // The real order of windows opened before us is unknown, z-order is the best guess.
+        for windows in list_windows(false, false, true, false)?.values() {
+            sort_by_creation(windows.iter().map(|(hwnd, _)| *hwnd));
+        }
 
         let hook = unsafe {
             SetWinEventHook(
@@ -53,6 +63,26 @@ impl ForegroundWatcher {
 pub fn set_blacklist(blacklist: &HashSet<String>) {
     *BLACKLIST.lock() = blacklist.iter().map(|v| v.to_lowercase()).collect();
     update_foreground(get_foreground_window());
+}
+
+/// Sorts windows given in z-order (topmost first) by creation, oldest first.
+pub fn sort_by_creation(windows: impl Iterator<Item = HWND>) -> Vec<HWND> {
+    let windows: IndexSet<isize> = windows.map(|v| v.0 as isize).collect();
+    let mut seen = SEEN_WINDOWS.lock();
+    // Windows that never came to the foreground: the topmost is most likely the newest
+    seen.extend(windows.iter().rev());
+    seen.iter()
+        .filter(|v| windows.contains(*v))
+        .map(|v| HWND(*v as _))
+        .collect()
+}
+
+/// Remembers a window and forgets the closed ones, as their handles can be reused.
+fn track_window(hwnd: HWND) {
+    let mut seen = SEEN_WINDOWS.lock();
+    if seen.insert(hwnd.0 as isize) {
+        seen.retain(|v| unsafe { IsWindow(Some(HWND(*v as _))) }.as_bool());
+    }
 }
 
 fn update_foreground(hwnd: HWND) {
@@ -89,12 +119,28 @@ unsafe extern "system" fn win_event_proc(
     _dw_event_thread: u32,
     _dwms_event_time: u32,
 ) {
+    track_window(hwnd);
     update_foreground(hwnd);
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn test_sort_by_creation() {
+        let sort = |ids: &[isize]| -> Vec<isize> {
+            sort_by_creation(ids.iter().map(|v| HWND(*v as _)))
+                .iter()
+                .map(|v| v.0 as isize)
+                .collect()
+        };
+        assert_eq!(sort(&[3, 2, 1]), [1, 2, 3]);
+        // Using the windows changes the z-order, but not the creation order
+        assert_eq!(sort(&[2, 3, 1]), [1, 2, 3]);
+        // New windows go last, closed windows are skipped
+        assert_eq!(sort(&[4, 1, 3]), [1, 3, 4]);
+    }
 
     #[test]
     fn test_set_blacklist_replaces_previous() {

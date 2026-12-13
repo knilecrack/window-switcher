@@ -1,5 +1,5 @@
 use crate::config::{Config, config_modified_time, edit_config_file, init_logging};
-use crate::foreground::{ForegroundWatcher, set_blacklist};
+use crate::foreground::{ForegroundWatcher, set_blacklist, sort_by_creation};
 use crate::keyboard::KeyboardListener;
 use crate::painter::GdiAAPainter;
 use crate::startup::Startup;
@@ -394,6 +394,13 @@ impl App {
                 let windows_len = windows.len();
                 if windows_len == 1 {
                     return Ok(false);
+                }
+                if self.config.switch_windows_creation_order {
+                    let windows = sort_by_creation(windows.iter().map(|(v, _)| *v));
+                    let current = windows.iter().position(|v| *v == hwnd).unwrap_or(0);
+                    let step = if reverse { windows_len - 1 } else { 1 };
+                    set_foreground_window(windows[(current + step) % windows_len]);
+                    return Ok(true);
                 }
                 let current_id = windows[0].0;
                 let mut index = 1;
